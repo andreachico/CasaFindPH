@@ -10,6 +10,7 @@ import { persistAuth, readStoredAuth } from "@/lib/auth";
 import Index from "./pages/Index";
 import AccountPage from "./pages/Account";
 import PropertyDetail from "./pages/PropertyDetail";
+import Plans from "./pages/Plans";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import NotFound from "./pages/NotFound";
 
@@ -44,6 +45,16 @@ const App = () => {
                 path="/"
                 element={
                   <Index
+                    session={session}
+                    onAuthenticated={setSession}
+                    onSignOut={() => setSession(null)}
+                  />
+                }
+              />
+              <Route
+                path="/plan"
+                element={
+                  <Plans
                     session={session}
                     onAuthenticated={setSession}
                     onSignOut={() => setSession(null)}

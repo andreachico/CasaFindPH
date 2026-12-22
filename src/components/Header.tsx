@@ -54,6 +54,7 @@ const Header = ({ session, onAuthenticated, onSignOut }: HeaderProps) => {
     { label: "Buy", href: "/properties?type=buy" },
     { label: "Rent", href: "/properties?type=rent" },
     { label: "Agents", href: "/agents" },
+    { label: "Plan", href: "/plan" },
     { label: "About", href: "/about" },
   ];
 
