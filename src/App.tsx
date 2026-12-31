@@ -11,6 +11,7 @@ import Index from "./pages/Index";
 import Agents from "./pages/Agents";
 import AccountPage from "./pages/Account";
 import PropertyDetail from "./pages/PropertyDetail";
+import PropertySearch from "./pages/PropertySearch";
 import Plans from "./pages/Plans";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import NotFound from "./pages/NotFound";
@@ -56,6 +57,16 @@ const App = () => {
                 path="/plan"
                 element={
                   <Plans
+                    session={session}
+                    onAuthenticated={setSession}
+                    onSignOut={() => setSession(null)}
+                  />
+                }
+              />
+              <Route
+                path="/search"
+                element={
+                  <PropertySearch
                     session={session}
                     onAuthenticated={setSession}
                     onSignOut={() => setSession(null)}
