@@ -1,6 +1,8 @@
 import { Helmet } from "react-helmet-async";
+import { useState } from "react";
 import Header from "@/components/Header";
 import SearchBar from "@/components/SearchBar";
+import type { SearchFilters } from "@/components/SearchBar";
 import FeaturedProperties from "@/components/FeaturedProperties";
 import WhyChooseUs from "@/components/WhyChooseUs";
 import PopularLocations from "@/components/PopularLocations";
@@ -16,6 +18,21 @@ interface IndexProps {
 }
 
 const Index = ({ session, onAuthenticated, onSignOut }: IndexProps) => {
+  const [searchFilters, setSearchFilters] = useState<SearchFilters | null>(null);
+
+  const handleSearch = (filters: SearchFilters) => {
+    setSearchFilters(filters);
+
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        document.getElementById("property-results")?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+    });
+  };
+
   return (
     <>
       <Helmet>
@@ -83,7 +100,7 @@ const Index = ({ session, onAuthenticated, onSignOut }: IndexProps) => {
               className="animate-fade-in-up"
               style={{ animationDelay: "300ms" }}
             >
-              <SearchBar />
+              <SearchBar onSearch={handleSearch} />
             </div>
 
             {/* Quick Stats */}
@@ -115,7 +132,11 @@ const Index = ({ session, onAuthenticated, onSignOut }: IndexProps) => {
         </section>
 
         {/* Featured Properties */}
-        <FeaturedProperties />
+        <FeaturedProperties
+          session={session}
+          onAuthenticated={onAuthenticated}
+          filters={searchFilters}
+        />
 
         {/* Popular Locations */}
         <PopularLocations />

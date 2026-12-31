@@ -5,6 +5,7 @@ export interface CmsProperty {
   title: string;
   description: string | null;
   listing_type: "sale" | "rent";
+  property_type: "condo" | "house" | "townhouse" | "apartment" | "commercial" | "land";
   price: number;
   room_count: number;
   bathroom_count: number;
@@ -35,7 +36,16 @@ export const fallbackImages: string[] = [
 ];
 
 export const PROPERTY_SELECT =
-  "id, title, description, listing_type, price, room_count, bathroom_count, parking_count, property_size, lot_size, image_url, detail_image_url, created_at, address, year_built, furnishing";
+  "id, title, description, listing_type, property_type, price, room_count, bathroom_count, parking_count, property_size, lot_size, image_url, detail_image_url, created_at, address, year_built, furnishing";
+
+const propertyTypeLabels: Record<CmsProperty["property_type"], string> = {
+  condo: "Condominium",
+  house: "House & Lot",
+  townhouse: "Townhouse",
+  apartment: "Apartment",
+  commercial: "Commercial",
+  land: "Land",
+};
 
 export const mapCmsProperty = (item: CmsProperty, index: number): Property => {
   const imageUrl =
@@ -46,12 +56,12 @@ export const mapCmsProperty = (item: CmsProperty, index: number): Property => {
     title: item.title,
     price: Number(item.price ?? 0),
     priceType: item.listing_type,
-    location: "Philippines",
+    location: item.address?.trim() || "Philippines",
     bedrooms: Number(item.room_count ?? 0),
     bathrooms: Number(item.bathroom_count ?? 0),
     area: Number(item.property_size ?? item.lot_size ?? 0),
     image: imageUrl,
-    propertyType: item.listing_type === "rent" ? "For Rent" : "For Sale",
+    propertyType: propertyTypeLabels[item.property_type] ?? "House & Lot",
     isVerified: true,
     isFeatured: false,
     agent: {

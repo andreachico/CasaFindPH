@@ -3,12 +3,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useState } from "react";
 
-import property1 from "@/assets/property-1.jpg";
-import property2 from "@/assets/property-2.jpg";
-import property3 from "@/assets/property-3.jpg";
-import property4 from "@/assets/property-4.jpg";
-import property5 from "@/assets/property-5.jpg";
-import property6 from "@/assets/property-6.jpg";
+import { toast } from "sonner";
+import { AuthModal } from "@/components/AuthModal";
+import type { AuthSession } from "@/lib/auth";
+import { getSavedProperties, saveProperty, unsaveProperty } from "@/lib/auth";
 
 const fallbackImages = [
   "https://images.unsplash.com/photo-1494526585095-c41746248156?auto=format&fit=crop&w=1200&q=80",
@@ -47,10 +45,16 @@ export interface Property {
 interface PropertyCardProps {
   property: Property;
   onViewDetails?: (id: string) => void;
+  session?: AuthSession | null;
+  onAuthenticated?: (session: AuthSession) => void;
+  onAuthRequired?: () => void;
+  onSavedChange?: (propertyId: string, isSaved: boolean) => void;
 }
 
-const PropertyCard = ({ property, onViewDetails }: PropertyCardProps) => {
+const PropertyCard = ({ property, onViewDetails, session = null, onAuthenticated, onAuthRequired, onSavedChange }: PropertyCardProps) => {
   const [isLiked, setIsLiked] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [imageSrc, setImageSrc] = useState(property.image || fallbackImages[0]);
   const [fallbackAttempt, setFallbackAttempt] = useState(0);
 
@@ -58,6 +62,52 @@ const PropertyCard = ({ property, onViewDetails }: PropertyCardProps) => {
     setImageSrc(property.image || fallbackImages[0]);
     setFallbackAttempt(0);
   }, [property.id, property.image]);
+
+  useEffect(() => {
+    if (!session) {
+      setIsLiked(false);
+      return;
+    }
+
+    let active = true;
+    getSavedProperties(session)
+      .then((items) => {
+        if (active) setIsLiked(items.some((item) => String(item.id) === String(property.id)));
+      })
+      .catch(() => {
+        if (active) setIsLiked(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session, property.id]);
+
+  const handleSavedToggle = async () => {
+    if (!session) {
+      toast.warning("Sign in to save homes");
+      onAuthRequired?.();
+      setAuthOpen(true);
+      return;
+    }
+    if (saving) return;
+
+    const previous = isLiked;
+    setSaving(true);
+    setIsLiked(!previous);
+    try {
+      if (previous) {
+        await unsaveProperty(property.id, session);
+      } else {
+        await saveProperty(property.id, session);
+      }
+      onSavedChange?.(property.id, !previous);
+    } catch (error) {
+      setIsLiked(previous);
+      toast.error(error instanceof Error ? error.message : "Unable to update saved homes.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleImageError = () => {
     setFallbackAttempt((previous) => {
@@ -110,8 +160,13 @@ const PropertyCard = ({ property, onViewDetails }: PropertyCardProps) => {
 
         {/* Like Button */}
         <button
-          onClick={() => setIsLiked(!isLiked)}
+          type="button"
+          onClick={handleSavedToggle}
+          aria-pressed={isLiked}
+          title={isLiked ? "Remove from saved homes" : "Save home"}
+          aria-label={isLiked ? "Remove from saved homes" : "Save home"}
           className="absolute top-3 right-3 p-2 rounded-full bg-card/90 backdrop-blur-sm shadow-md hover:bg-card transition-all duration-300 hover:scale-110"
+          disabled={saving}
         >
           <Heart
             className={`h-5 w-5 transition-colors ${
@@ -130,6 +185,13 @@ const PropertyCard = ({ property, onViewDetails }: PropertyCardProps) => {
               <span className="text-sm text-muted-foreground">/mo</span>
             )}
           </div>
+          {onAuthenticated && (
+            <AuthModal
+              open={authOpen}
+              onOpenChange={setAuthOpen}
+              onAuthenticated={onAuthenticated}
+            />
+          )}
         </div>
       </div>
 

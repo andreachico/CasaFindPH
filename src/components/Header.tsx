@@ -16,6 +16,7 @@ import { AuthModal } from "@/components/AuthModal";
 import type { AuthSession } from "@/lib/auth";
 import logo from "@/assets/CasaFindPH-Icon.png";
 import fallbackLogo from "@/assets/property-1.jpg";
+import { toast } from "sonner";
 
 const getInitials = (user: AuthSession["user"]) => {
   const first = user.firstName?.[0] ?? "";
@@ -50,12 +51,21 @@ const Header = ({ session, onAuthenticated, onSignOut }: HeaderProps) => {
   const [authOpen, setAuthOpen] = useState(false);
   const [logoSrc, setLogoSrc] = useState(logo);
 
+  const handleSavedHomes = () => {
+    setIsMenuOpen(false);
+    if (!session) {
+      toast.warning("Sign in to save homes");
+      setAuthOpen(true);
+      return;
+    }
+    navigate("/account");
+  };
+
   const navLinks = [
     { label: "Buy", href: "/properties?type=buy" },
     { label: "Rent", href: "/properties?type=rent" },
     { label: "Agents", href: "/agents" },
     { label: "Plan", href: "/plan" },
-    { label: "About", href: "/about" },
   ];
 
   return (
@@ -90,7 +100,14 @@ const Header = ({ session, onAuthenticated, onSignOut }: HeaderProps) => {
 
           {/* Desktop Actions */}
           <div className="hidden md:flex items-center gap-2">
-            <Button variant="ghost" size="icon" aria-label="Saved homes" className="rounded-full">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Saved homes"
+              title="Saved homes"
+              className="rounded-full"
+              onClick={handleSavedHomes}
+            >
               <Heart className="h-5 w-5" />
             </Button>
             {session ? (
@@ -130,7 +147,7 @@ const Header = ({ session, onAuthenticated, onSignOut }: HeaderProps) => {
                   <DropdownMenuItem onClick={() => navigate("/account")} className="gap-2">
                     <UserCircle className="h-4 w-4" /> My account
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="gap-2">
+                  <DropdownMenuItem className="gap-2" onClick={() => navigate("/account")}>
                     <Heart className="h-4 w-4" /> Saved homes
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
@@ -201,6 +218,13 @@ const Header = ({ session, onAuthenticated, onSignOut }: HeaderProps) => {
                   >
                     <UserCircle className="h-4 w-4" /> My account
                   </Link>
+                  <button
+                    type="button"
+                    className="flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-primary"
+                    onClick={handleSavedHomes}
+                  >
+                    <Heart className="h-4 w-4" /> Saved homes
+                  </button>
                   <Button
                     variant="outline"
                     className="flex-1 gap-2 text-destructive hover:text-destructive"
@@ -212,6 +236,9 @@ const Header = ({ session, onAuthenticated, onSignOut }: HeaderProps) => {
                 </div>
               ) : (
                 <div className="flex gap-2 mt-4 px-4">
+                  <Button variant="outline" size="icon" aria-label="Saved homes" title="Saved homes" onClick={handleSavedHomes}>
+                    <Heart className="h-4 w-4" />
+                  </Button>
                   <Button variant="outline" className="flex-1 gap-2" onClick={() => setAuthOpen(true)}>
                     <User className="h-4 w-4" />
                     Sign In
