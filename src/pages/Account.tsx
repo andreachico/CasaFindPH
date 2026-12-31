@@ -1,6 +1,22 @@
 import { Button } from "@/components/ui/button";
 import Header from "@/components/Header";
+import PropertyCard, { Property } from "@/components/PropertyCard";
+import { getSavedProperties } from "@/lib/auth";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { AuthSession } from "@/lib/auth";
+
+const propertyTypeLabels: Record<
+  "condo" | "house" | "townhouse" | "apartment" | "commercial" | "land",
+  string
+> = {
+  condo: "Condominium",
+  house: "House & Lot",
+  townhouse: "Townhouse",
+  apartment: "Apartment",
+  commercial: "Commercial",
+  land: "Land",
+};
 
 interface AccountPageProps {
   session: AuthSession | null;
@@ -9,6 +25,44 @@ interface AccountPageProps {
 }
 
 const AccountPage = ({ session, onAuthenticated, onSignOut }: AccountPageProps) => {
+  const navigate = useNavigate();
+  const [savedProperties, setSavedProperties] = useState<Property[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    setLoading(true);
+    getSavedProperties(session)
+      .then((items) => {
+        if (!active) return;
+        setSavedProperties(items.map((item) => ({
+          id: String(item.id),
+          title: item.title,
+          price: Number(item.price ?? 0),
+          priceType: item.listingType,
+          location: item.address || "Philippines",
+          bedrooms: Number(item.roomCount ?? 0),
+          bathrooms: Number(item.bathroomCount ?? 0),
+          area: Number(item.propertySize ?? item.lotSize ?? 0),
+          image: item.imageUrl || item.detailImageUrl || "",
+          propertyType: propertyTypeLabels[item.propertyType] ?? "House & Lot",
+          isVerified: false,
+          isFeatured: false,
+          agent: { name: "CasaFind", role: "Listing" },
+        })));
+      })
+      .catch(() => {
+        if (active) setSavedProperties([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session]);
+
   if (!session) {
     return null;
   }
@@ -45,12 +99,37 @@ const AccountPage = ({ session, onAuthenticated, onSignOut }: AccountPageProps) 
           </div>
         </div>
 
-        <div className="mt-8 rounded-xl border border-dashed border-primary-foreground/20 bg-primary-foreground/5 p-6">
-          <p className="text-lg font-semibold text-primary-foreground">Your property dashboard</p>
-          <p className="mt-2 text-sm text-primary-foreground/70">
-            This account page is ready for your saved homes, listing management, and account settings.
-          </p>
-        </div>
+        <section className="mt-8">
+          <h2 className="mb-4 text-xl font-bold text-primary-foreground">Saved homes</h2>
+          {loading && (
+            <div className="rounded-xl border border-dashed border-primary-foreground/20 bg-primary-foreground/5 p-6 text-sm text-primary-foreground/70">
+              Loading saved homes...
+            </div>
+          )}
+          {!loading && savedProperties.length === 0 && (
+            <div className="rounded-xl border border-dashed border-primary-foreground/20 bg-primary-foreground/5 p-6 text-sm text-primary-foreground/70">
+              You haven&apos;t saved any homes yet.
+            </div>
+          )}
+          {!loading && savedProperties.length > 0 && (
+            <div className="grid gap-6 md:grid-cols-2">
+              {savedProperties.map((property) => (
+                <PropertyCard
+                  key={property.id}
+                  property={property}
+                  session={session}
+                  onAuthenticated={onAuthenticated}
+                  onViewDetails={(id) => navigate(`/property/${id}`)}
+                  onSavedChange={(propertyId, isSaved) => {
+                    if (!isSaved) {
+                      setSavedProperties((items) => items.filter((item) => item.id !== propertyId));
+                    }
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </section>
         </div>
       </div>
     </div>

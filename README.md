@@ -5,6 +5,7 @@ This is the public website for CasaFind. It shows properties for sale and rent a
 ## What it does
 
 - Displays featured properties on the home page
+- Provides a searchable, filterable agent directory at `/agents`
 - Shows property details and key listing information
 - Uses the same property data as the CMS
 - Lets users browse available homes and rentals
@@ -59,6 +60,8 @@ npm run lint
 - The frontend reads property data from the CasaFind backend.
 - The site is connected to the CMS-managed property records so listings stay in sync.
 - Images and listing details come from the shared backend and database.
+- Agent directory profiles are published through the backend; demo profiles are explicitly labeled.
+- To add the fictional sample profiles to a local database, run `.venv/bin/python seed_agent_profiles.py` from `CasaFind/backend`.
 
 ## License
 

@@ -8,6 +8,7 @@ import { HelmetProvider } from "react-helmet-async";
 import type { AuthSession } from "@/lib/auth";
 import { persistAuth, readStoredAuth } from "@/lib/auth";
 import Index from "./pages/Index";
+import Agents from "./pages/Agents";
 import AccountPage from "./pages/Account";
 import PropertyDetail from "./pages/PropertyDetail";
 import Plans from "./pages/Plans";
@@ -62,6 +63,16 @@ const App = () => {
                 }
               />
               <Route
+                path="/agents"
+                element={
+                  <Agents
+                    session={session}
+                    onAuthenticated={setSession}
+                    onSignOut={() => setSession(null)}
+                  />
+                }
+              />
+              <Route
                 path="/account"
                 element={
                   <ProtectedRoute session={session}>
@@ -74,7 +85,16 @@ const App = () => {
                 }
               />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-              <Route path="/property/:id" element={<PropertyDetail />} />
+              <Route
+                path="/property/:id"
+                element={
+                  <PropertyDetail
+                    session={session}
+                    onAuthenticated={setSession}
+                    onSignOut={() => setSession(null)}
+                  />
+                }
+              />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>

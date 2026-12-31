@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import PropertyCard, { Property } from "./PropertyCard";
 import { Button } from "@/components/ui/button";
@@ -9,8 +9,17 @@ import {
   PROPERTY_SELECT,
   mapCmsProperty,
 } from "@/lib/properties";
+import type { AuthSession } from "@/lib/auth";
+import type { SearchFilters } from "@/components/SearchBar";
 
-const FeaturedProperties = () => {
+interface FeaturedPropertiesProps {
+  session: AuthSession | null;
+  onAuthenticated: (session: AuthSession) => void;
+  onAuthRequired?: () => void;
+  filters?: SearchFilters | null;
+}
+
+const FeaturedProperties = ({ session, onAuthenticated, onAuthRequired, filters }: FeaturedPropertiesProps) => {
   const navigate = useNavigate();
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,21 +65,54 @@ const FeaturedProperties = () => {
     };
   }, []);
 
+  const filteredProperties = useMemo(() => {
+    if (!filters) return properties;
+
+    const propertyTypeLabels: Record<string, string> = {
+      condo: "Condominium",
+      house: "House & Lot",
+      townhouse: "Townhouse",
+      apartment: "Apartment",
+      commercial: "Commercial",
+      land: "Land",
+    };
+
+    const matchesPrice = (price: number) =>
+      price >= (filters.minPrice ?? 0) &&
+      (filters.maxPrice >= 100_000_000
+        ? true
+        : price <= filters.maxPrice);
+
+    return properties.filter((property) => {
+      const listingMatches =
+        filters.listingType === "rent"
+          ? property.priceType === "rent"
+          : property.priceType === "sale";
+      const typeMatches =
+        !filters.propertyType ||
+        property.propertyType === propertyTypeLabels[filters.propertyType];
+      const locationMatches =
+        !filters.location ||
+        property.location.toLowerCase().includes(filters.location.toLowerCase()) ||
+        property.title.toLowerCase().includes(filters.location.toLowerCase());
+      return listingMatches && typeMatches && locationMatches && matchesPrice(property.price);
+    });
+  }, [filters, properties]);
+
   const handleViewDetails = (id: string) => {
     navigate(`/property/${id}`);
   };
 
   return (
-    <section className="py-20 bg-background">
+    <section id="property-results" className="scroll-mt-20 py-20 bg-background">
       <div className="container mx-auto px-4">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
           <div>
             <p className="text-sm font-semibold text-primary uppercase tracking-wider mb-3">
-              Featured Properties
+              Search Listings
             </p>
             <h2 className="text-3xl md:text-4xl font-bold text-foreground">
-              Discover Your Next{" "}
-              <span className="text-gradient">Dream Home</span>
+              Property Results
             </h2>
           </div>
           <Button variant="outline" className="gap-2 self-start md:self-auto">
@@ -85,15 +127,15 @@ const FeaturedProperties = () => {
           </div>
         )}
 
-        {!loading && properties.length === 0 && (
+        {!loading && filteredProperties.length === 0 && (
           <div className="rounded-2xl border border-dashed border-border/60 bg-card/30 p-10 text-center text-sm text-muted-foreground">
             No properties are available yet. Add listings in the CMS to populate this section.
           </div>
         )}
 
-        {!loading && properties.length > 0 && (
+        {!loading && filteredProperties.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {properties.map((property, index) => (
+            {filteredProperties.map((property, index) => (
               <div
                 key={property.id}
                 className="animate-fade-in-up h-full"
@@ -102,6 +144,9 @@ const FeaturedProperties = () => {
                 <PropertyCard
                   property={property}
                   onViewDetails={handleViewDetails}
+                  session={session}
+                  onAuthenticated={onAuthenticated}
+                  onAuthRequired={onAuthRequired}
                 />
               </div>
             ))}

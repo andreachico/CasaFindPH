@@ -30,6 +30,7 @@ import {
   fallbackImages,
   mapCmsProperty,
 } from "@/lib/properties";
+import type { AuthSession } from "@/lib/auth";
 
 const formatPrice = (price: number) => {
   if (price >= 1000000) {
@@ -82,7 +83,13 @@ const ComingSoon = () => (
   </span>
 );
 
-const PropertyDetail = () => {
+interface PropertyDetailProps {
+  session: AuthSession | null;
+  onAuthenticated: (session: AuthSession) => void;
+  onSignOut: () => void;
+}
+
+const PropertyDetail = ({ session, onAuthenticated, onSignOut }: PropertyDetailProps) => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
@@ -180,7 +187,7 @@ const PropertyDetail = () => {
 
   const renderShell = (children: React.ReactNode) => (
     <div className="min-h-screen bg-background flex flex-col">
-      <Header session={null} onAuthenticated={() => {}} onSignOut={() => {}} />
+      <Header session={session} onAuthenticated={onAuthenticated} onSignOut={onSignOut} />
       <main className="flex-1 pt-24 pb-16">{children}</main>
       <Footer />
     </div>
@@ -485,6 +492,8 @@ const PropertyDetail = () => {
                 <PropertyCard
                   property={item}
                   onViewDetails={(pid) => navigate(`/property/${pid}`)}
+                  session={session}
+                  onAuthenticated={onAuthenticated}
                 />
               </div>
             ))}
