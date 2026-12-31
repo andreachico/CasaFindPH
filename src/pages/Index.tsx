@@ -1,5 +1,5 @@
 import { Helmet } from "react-helmet-async";
-import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Header from "@/components/Header";
 import SearchBar from "@/components/SearchBar";
 import type { SearchFilters } from "@/components/SearchBar";
@@ -18,19 +18,15 @@ interface IndexProps {
 }
 
 const Index = ({ session, onAuthenticated, onSignOut }: IndexProps) => {
-  const [searchFilters, setSearchFilters] = useState<SearchFilters | null>(null);
+  const navigate = useNavigate();
 
   const handleSearch = (filters: SearchFilters) => {
-    setSearchFilters(filters);
-
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        document.getElementById("property-results")?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-      });
+    const searchParams = new URLSearchParams({
+      q: filters.location,
+      propertyType: filters.propertyType,
+      listingType: filters.listingType,
     });
+    navigate(`/search?${searchParams.toString()}`);
   };
 
   return (
@@ -135,7 +131,6 @@ const Index = ({ session, onAuthenticated, onSignOut }: IndexProps) => {
         <FeaturedProperties
           session={session}
           onAuthenticated={onAuthenticated}
-          filters={searchFilters}
         />
 
         {/* Popular Locations */}

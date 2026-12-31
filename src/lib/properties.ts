@@ -60,6 +60,7 @@ export const mapCmsProperty = (item: CmsProperty, index: number): Property => {
     bedrooms: Number(item.room_count ?? 0),
     bathrooms: Number(item.bathroom_count ?? 0),
     area: Number(item.property_size ?? item.lot_size ?? 0),
+    livingArea: item.property_size,
     image: imageUrl,
     propertyType: propertyTypeLabels[item.property_type] ?? "House & Lot",
     isVerified: true,
