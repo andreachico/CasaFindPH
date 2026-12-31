@@ -1,7 +1,8 @@
 import re
 import strawberry
+import uuid
 from typing import List, Optional
-from models import Property, User, UserRoleEnum
+from models import AgentProfile, Property, SavedProperty, User, UserRoleEnum
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import create_engine
 import bcrypt as _bcrypt
@@ -58,15 +59,66 @@ def _send_verification_email(to_email: str, token: str) -> None:
 
 
 # Database
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg2://casafind_admin:And9821!casafind@localhost:5432/casafind_db"
-)
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL environment variable is required.")
 engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine)
 
 # JWT secret
-JWT_SECRET = os.getenv("JWT_SECRET", "supersecretkey")
+JWT_SECRET = os.getenv("JWT_SECRET")
+
+
+def validate_jwt_config() -> str:
+    secret = os.getenv("JWT_SECRET")
+    if not secret:
+        raise RuntimeError("Server configuration error: JWT_SECRET environment variable is required.")
+    return secret
+
+
+def _authenticated_user_id(info: strawberry.Info) -> int:
+    jwt_secret = validate_jwt_config()
+    context = getattr(info, "context", {}) or {}
+    request = context.get("request")
+    authorization = request.headers.get("Authorization") if request is not None else None
+    if not authorization:
+        raise Exception("Authentication required.")
+
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise Exception("Authentication required.")
+
+    try:
+        payload = jwt.decode(token.strip(), jwt_secret, algorithms=["HS256"])
+        user_id = int(payload["user_id"])
+    except Exception:
+        raise Exception("Authentication required.")
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise Exception("Authentication required.")
+    finally:
+        db.close()
+    return user_id
+
+
+def _require_cms_admin(info: strawberry.Info) -> None:
+    user_id = _authenticated_user_id(info)
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise Exception("Administrator access required.")
+
+        role = getattr(user.role, "value", user.role)
+        if str(role or "").upper() != UserRoleEnum.ADMIN.value:
+            raise Exception("Administrator access required.")
+        if not user.verified and not _is_super_admin_email(user.email):
+            raise Exception("Administrator access required.")
+    finally:
+        db.close()
 
 # -----------------------------
 # GraphQL Types
@@ -98,6 +150,113 @@ def _hash_password(password: str) -> str:
     return _bcrypt.hashpw(password_bytes, _bcrypt.gensalt()).decode("utf-8")
 
 
+APPROVED_PROPERTY_TYPES = ("condo", "house", "townhouse", "apartment", "commercial", "land")
+
+
+def _validate_property_type(property_type: str) -> str:
+    if property_type not in APPROVED_PROPERTY_TYPES:
+        raise Exception(
+            "property_type must be one of: condo, house, townhouse, apartment, commercial, land."
+        )
+    return property_type
+
+
+def _validate_agent_profile(
+    display_name: str,
+    title: str,
+    agency: str,
+    location: str,
+    bio: str,
+    specialties: List[str],
+    experience_years: int,
+    listing_count: int,
+    rating: float,
+    review_count: int,
+    sort_order: int,
+) -> dict:
+    required_fields = {
+        "display name": display_name,
+        "title": title,
+        "agency": agency,
+        "location": location,
+        "bio": bio,
+    }
+    for label, value in required_fields.items():
+        if not value or not value.strip():
+            raise Exception(f"{label} is required.")
+    if len(display_name.strip()) > 100 or len(title.strip()) > 120:
+        raise Exception("Agent name or title is too long.")
+    if len(agency.strip()) > 120 or len(location.strip()) > 120:
+        raise Exception("Agency or location is too long.")
+    if len(bio.strip()) > 800:
+        raise Exception("Bio must be 800 characters or fewer.")
+    normalized_specialties = list(
+        dict.fromkeys(item.strip() for item in specialties if item and item.strip())
+    )
+    if len(normalized_specialties) > 8 or any(len(item) > 50 for item in normalized_specialties):
+        raise Exception("Provide up to eight specialties, each 50 characters or fewer.")
+    if not 0 <= experience_years <= 80:
+        raise Exception("Experience years must be between 0 and 80.")
+    if listing_count < 0 or review_count < 0 or sort_order < 0:
+        raise Exception("Listing, review, and sort counts cannot be negative.")
+    if not 0 <= rating <= 5:
+        raise Exception("Rating must be between 0 and 5.")
+
+    return {
+        "display_name": display_name.strip(),
+        "title": title.strip(),
+        "agency": agency.strip(),
+        "location": location.strip(),
+        "bio": bio.strip(),
+        "specialties": normalized_specialties,
+        "experience_years": experience_years,
+        "listing_count": listing_count,
+        "rating": rating,
+        "review_count": review_count,
+        "sort_order": sort_order,
+    }
+
+
+def _agent_profile_slug(display_name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", display_name.lower()).strip("-") or "sample-agent"
+
+
+def _unique_agent_profile_slug(db, display_name: str, exclude_id: Optional[int] = None) -> str:
+    base_slug = _agent_profile_slug(display_name)
+    slug = base_slug
+    suffix = 2
+    while True:
+        query = db.query(AgentProfile).filter(AgentProfile.slug == slug)
+        if exclude_id is not None:
+            query = query.filter(AgentProfile.id != exclude_id)
+        if not query.first():
+            return slug
+        slug = f"{base_slug}-{suffix}"
+        suffix += 1
+
+
+def _to_agent_profile_type(profile: AgentProfile) -> "AgentProfileType":
+    return AgentProfileType(
+        id=profile.id,
+        slug=profile.slug,
+        display_name=profile.display_name,
+        title=profile.title,
+        agency=profile.agency,
+        location=profile.location,
+        bio=profile.bio,
+        specialties=profile.specialties or [],
+        experience_years=profile.experience_years,
+        listing_count=profile.listing_count,
+        rating=profile.rating,
+        review_count=profile.review_count,
+        avatar_url=profile.avatar_url,
+        is_featured=profile.is_featured,
+        is_published=profile.is_published,
+        is_demo=profile.is_demo,
+        sort_order=profile.sort_order,
+    )
+
+
 def _to_user_type(u: User) -> "UserType":
     role_value = u.role.value if isinstance(u.role, UserRoleEnum) else str(u.role or "SEEKER")
     return UserType(
@@ -121,6 +280,7 @@ class PropertyType:
     title: str
     description: Optional[str]
     listing_type: str
+    property_type: str
     price: float
     room_count: int
     bathroom_count: int
@@ -134,12 +294,34 @@ class PropertyType:
     furnishing: Optional[str] = None
 
 
+@strawberry.type
+class AgentProfileType:
+    id: int
+    slug: str
+    display_name: str
+    title: str
+    agency: str
+    location: str
+    bio: str
+    specialties: List[str]
+    experience_years: int
+    listing_count: int
+    rating: float
+    review_count: int
+    avatar_url: Optional[str]
+    is_featured: bool
+    is_published: bool
+    is_demo: bool
+    sort_order: int
+
+
 def _to_property_type(p: Property) -> "PropertyType":
     return PropertyType(
         id=str(p.id),
         title=p.title,
         description=p.description,
         listing_type=p.listing_type if isinstance(p.listing_type, str) else p.listing_type.value,
+        property_type=str(getattr(p, "property_type", None) or "house"),
         price=float(p.price) if p.price is not None else 0.0,
         room_count=p.room_count,
         bathroom_count=p.bathroom_count,
@@ -172,11 +354,246 @@ class Query:
         db.close()
         return [_to_property_type(p) for p in props]
 
+    @strawberry.field
+    def agentProfiles(self) -> List[AgentProfileType]:
+        db = SessionLocal()
+        try:
+            profiles = (
+                db.query(AgentProfile)
+                .filter(AgentProfile.is_published.is_(True))
+                .order_by(AgentProfile.sort_order, AgentProfile.display_name)
+                .all()
+            )
+            return [_to_agent_profile_type(profile) for profile in profiles]
+        finally:
+            db.close()
+
+    @strawberry.field
+    def cmsAgentProfiles(self, info: strawberry.Info) -> List[AgentProfileType]:
+        _require_cms_admin(info)
+        db = SessionLocal()
+        try:
+            profiles = (
+                db.query(AgentProfile)
+                .order_by(AgentProfile.sort_order, AgentProfile.display_name)
+                .all()
+            )
+            return [_to_agent_profile_type(profile) for profile in profiles]
+        finally:
+            db.close()
+
+    @strawberry.field
+    def savedProperties(self, info: strawberry.Info) -> List[PropertyType]:
+        user_id = _authenticated_user_id(info)
+        db = SessionLocal()
+        try:
+            props = (
+                db.query(Property)
+                .join(SavedProperty, SavedProperty.property_id == Property.id)
+                .filter(SavedProperty.user_id == user_id)
+                .order_by(SavedProperty.created_at.desc())
+                .all()
+            )
+            return [_to_property_type(p) for p in props]
+        finally:
+            db.close()
+
 # -----------------------------
 # Mutations
 # -----------------------------
 @strawberry.type
 class Mutation:
+
+    @strawberry.mutation
+    def createAgentProfile(
+        self,
+        info: strawberry.Info,
+        displayName: str,
+        title: str,
+        agency: str,
+        location: str,
+        bio: str,
+        specialties: List[str],
+        experienceYears: int,
+        listingCount: int,
+        rating: float,
+        reviewCount: int,
+        isFeatured: bool = False,
+        isPublished: bool = True,
+        isDemo: bool = True,
+        sortOrder: int = 0,
+        avatarUrl: Optional[str] = None,
+    ) -> AgentProfileType:
+        _require_cms_admin(info)
+        values = _validate_agent_profile(
+            displayName,
+            title,
+            agency,
+            location,
+            bio,
+            specialties,
+            experienceYears,
+            listingCount,
+            rating,
+            reviewCount,
+            sortOrder,
+        )
+        db = SessionLocal()
+        try:
+            profile = AgentProfile(
+                slug=_unique_agent_profile_slug(db, values["display_name"]),
+                **values,
+                avatar_url=avatarUrl,
+                is_featured=isFeatured,
+                is_published=isPublished,
+                is_demo=isDemo,
+            )
+            db.add(profile)
+            db.commit()
+            db.refresh(profile)
+            return _to_agent_profile_type(profile)
+        finally:
+            db.close()
+
+    @strawberry.mutation
+    def updateAgentProfile(
+        self,
+        info: strawberry.Info,
+        id: int,
+        displayName: Optional[str] = None,
+        title: Optional[str] = None,
+        agency: Optional[str] = None,
+        location: Optional[str] = None,
+        bio: Optional[str] = None,
+        specialties: Optional[List[str]] = None,
+        experienceYears: Optional[int] = None,
+        listingCount: Optional[int] = None,
+        rating: Optional[float] = None,
+        reviewCount: Optional[int] = None,
+        isFeatured: Optional[bool] = None,
+        isPublished: Optional[bool] = None,
+        isDemo: Optional[bool] = None,
+        sortOrder: Optional[int] = None,
+        avatarUrl: Optional[str] = None,
+        clearAvatar: bool = False,
+    ) -> AgentProfileType:
+        _require_cms_admin(info)
+        db = SessionLocal()
+        try:
+            profile = db.query(AgentProfile).filter(AgentProfile.id == id).first()
+            if not profile:
+                raise Exception("Agent profile not found.")
+
+            values = _validate_agent_profile(
+                displayName if displayName is not None else profile.display_name,
+                title if title is not None else profile.title,
+                agency if agency is not None else profile.agency,
+                location if location is not None else profile.location,
+                bio if bio is not None else profile.bio,
+                specialties if specialties is not None else profile.specialties or [],
+                experienceYears if experienceYears is not None else profile.experience_years,
+                listingCount if listingCount is not None else profile.listing_count,
+                rating if rating is not None else profile.rating,
+                reviewCount if reviewCount is not None else profile.review_count,
+                sortOrder if sortOrder is not None else profile.sort_order,
+            )
+            if displayName is not None and displayName.strip() != profile.display_name:
+                profile.slug = _unique_agent_profile_slug(
+                    db, values["display_name"], exclude_id=profile.id
+                )
+            for key, value in values.items():
+                setattr(profile, key, value)
+            if clearAvatar:
+                profile.avatar_url = None
+            elif avatarUrl is not None:
+                profile.avatar_url = avatarUrl or None
+            if isFeatured is not None:
+                profile.is_featured = isFeatured
+            if isPublished is not None:
+                profile.is_published = isPublished
+            if isDemo is not None:
+                profile.is_demo = isDemo
+            db.commit()
+            db.refresh(profile)
+            return _to_agent_profile_type(profile)
+        finally:
+            db.close()
+
+    @strawberry.mutation
+    def deleteAgentProfile(self, info: strawberry.Info, id: int) -> bool:
+        _require_cms_admin(info)
+        db = SessionLocal()
+        try:
+            profile = db.query(AgentProfile).filter(AgentProfile.id == id).first()
+            if not profile:
+                raise Exception("Agent profile not found.")
+            db.delete(profile)
+            db.commit()
+            return True
+        finally:
+            db.close()
+
+    @strawberry.mutation
+    def saveProperty(self, propertyId: str, info: strawberry.Info) -> bool:
+        user_id = _authenticated_user_id(info)
+        db = SessionLocal()
+        try:
+            try:
+                property_uuid = uuid.UUID(propertyId)
+            except (ValueError, AttributeError, TypeError):
+                return False
+
+            prop = db.query(Property).filter(Property.id == property_uuid).first()
+            if not prop:
+                return False
+
+            existing = (
+                db.query(SavedProperty)
+                .filter(
+                    SavedProperty.user_id == user_id,
+                    SavedProperty.property_id == property_uuid,
+                )
+                .first()
+            )
+            if existing:
+                return False
+
+            db.add(SavedProperty(user_id=user_id, property_id=property_uuid))
+            db.commit()
+            return True
+        finally:
+            db.close()
+
+    @strawberry.mutation
+    def unsaveProperty(self, propertyId: str, info: strawberry.Info) -> bool:
+        user_id = _authenticated_user_id(info)
+        db = SessionLocal()
+        try:
+            try:
+                property_uuid = uuid.UUID(propertyId)
+            except (ValueError, AttributeError, TypeError):
+                return False
+
+            prop = db.query(Property).filter(Property.id == property_uuid).first()
+            if not prop:
+                return False
+
+            saved = (
+                db.query(SavedProperty)
+                .filter(
+                    SavedProperty.user_id == user_id,
+                    SavedProperty.property_id == property_uuid,
+                )
+                .first()
+            )
+            if not saved:
+                return False
+
+            db.delete(saved)
+            db.commit()
+            return True
+        finally:
+            db.close()
 
     @strawberry.mutation
     def register(
@@ -188,6 +605,7 @@ class Mutation:
         role: str,
         contactNumber: Optional[str] = None,
     ) -> AuthPayload:
+        jwt_secret = validate_jwt_config()
         db = SessionLocal()
 
         # Email exists?
@@ -248,7 +666,7 @@ class Mutation:
         # JWT
         token = jwt.encode(
             {"user_id": str(user.id), "role": str(user.role or "SEEKER").upper()},
-            JWT_SECRET,
+            jwt_secret,
             algorithm="HS256"
         )
         result = AuthPayload(user=_to_user_type(user), token=token)
@@ -257,6 +675,7 @@ class Mutation:
 
     @strawberry.mutation
     def login(self, email: str, password: str) -> AuthPayload:
+        jwt_secret = validate_jwt_config()
         db = SessionLocal()
         user = db.query(User).filter(User.email == email).first()
         password_bytes = password.encode("utf-8")[:72]
@@ -273,7 +692,7 @@ class Mutation:
 
         token = jwt.encode(
             {"user_id": str(user.id), "role": str(user.role or "SEEKER").upper()},
-            JWT_SECRET,
+            jwt_secret,
             algorithm="HS256"
         )
         result = AuthPayload(user=_to_user_type(user), token=token)
@@ -420,6 +839,7 @@ class Mutation:
         title: str,
         description: Optional[str] = None,
         listing_type: str = "sale",
+        property_type: str = "house",
         price: float = 0,
         room_count: int = 0,
         bathroom_count: int = 0,
@@ -434,6 +854,7 @@ class Mutation:
     ) -> PropertyType:
         if listing_type not in ("sale", "rent"):
             raise Exception("listing_type must be 'sale' or 'rent'.")
+        _validate_property_type(property_type)
 
         db = SessionLocal()
         try:
@@ -441,6 +862,7 @@ class Mutation:
                 title=title,
                 description=description,
                 listing_type=listing_type,
+                property_type=property_type,
                 price=price,
                 room_count=room_count,
                 bathroom_count=bathroom_count,
@@ -467,6 +889,7 @@ class Mutation:
         title: Optional[str] = None,
         description: Optional[str] = None,
         listing_type: Optional[str] = None,
+        property_type: Optional[str] = None,
         price: Optional[float] = None,
         room_count: Optional[int] = None,
         bathroom_count: Optional[int] = None,
@@ -481,6 +904,8 @@ class Mutation:
     ) -> PropertyType:
         if listing_type is not None and listing_type not in ("sale", "rent"):
             raise Exception("listing_type must be 'sale' or 'rent'.")
+        if property_type is not None:
+            _validate_property_type(property_type)
 
         db = SessionLocal()
         try:
@@ -493,6 +918,8 @@ class Mutation:
                 prop.description = description
             if listing_type is not None:
                 prop.listing_type = listing_type
+            if property_type is not None:
+                prop.property_type = property_type
             if price is not None:
                 prop.price = price
             if room_count is not None:
